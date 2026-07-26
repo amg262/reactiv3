@@ -1,0 +1,232 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Auth.js models
+// ---------------------------------------------------------------------------
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+
+  // Where accepted tasks are pushed. Null until the user picks a list.
+  googleTaskListId String?
+  // Timed tasks also become Calendar events, because the Google Tasks API
+  // ignores the time component of `due`.
+  createCalendarEvents Boolean @default(true)
+
+  // Digest delivery
+  digestEmail    String?
+  slackBotToken  String?
+  slackChannelId String?
+
+  accounts Account[]
+  sessions Session[]
+  calls    Call[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ---------------------------------------------------------------------------
+// Domain models
+// ---------------------------------------------------------------------------
+
+enum CallSource {
+  UPLOAD
+  TWILIO
+  PASTED
+  AGENT
+}
+
+enum CallStatus {
+  PENDING
+  TRANSCRIBING
+  EXTRACTING
+  READY
+  FAILED
+}
+
+enum CallDirection {
+  INBOUND
+  OUTBOUND
+}
+
+/// Every ingest path converges here. Anything downstream of Call is shared,
+/// so a new input source is one adapter rather than a new pipeline.
+model Call {
+  id     String     @id @default(cuid())
+  userId String
+  user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source CallSource
+  status CallStatus @default(PENDING)
+
+  title       String?
+  audioUrl    String?
+  /// Twilio CallSid or Vapi call id. Unique per source so webhook redelivery
+  /// cannot create a duplicate Call.
+  externalId  String?
+  direction   CallDirection?
+  fromNumber  String?
+  toNumber    String?
+  durationSec Int?
+  occurredAt  DateTime       @default(now())
+
+  /// Populated by extraction; shown at the top of the review page and in digests.
+  summary String? @db.Text
+  error   String? @db.Text
+
+  transcript Transcript?
+  tasks      Task[]
+  jobs       Job[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([source, externalId])
+  @@index([userId, occurredAt])
+}
+
+model Transcript {
+  id       String @id @default(cuid())
+  callId   String @unique
+  call     Call   @relation(fields: [callId], references: [id], onDelete: Cascade)
+  text     String @db.Text
+  /// TranscriptSegment[] — { speaker, startSec, endSec, text }
+  segments Json?
+  provider String
+  language String?
+
+  createdAt DateTime @default(now())
+}
+
+enum TaskStatus {
+  PENDING_REVIEW
+  ACCEPTED
+  REJECTED
+  SYNCED
+}
+
+enum TaskPriority {
+  LOW
+  NORMAL
+  HIGH
+}
+
+model Task {
+  id     String @id @default(cuid())
+  callId String
+  call   Call   @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  title        String
+  notes        String?      @db.Text
+  dueAt        DateTime?
+  /// True when the model gave a specific time of day, not just a date. Drives
+  /// whether a Calendar event is created alongside the Google Task.
+  dueHasTime   Boolean      @default(false)
+  priority     TaskPriority @default(NORMAL)
+  assigneeHint String?
+  confidence   Float        @default(0)
+  /// Verbatim transcript line the task came from. Shown in the review UI so a
+  /// human can check the model's work without rereading the whole transcript.
+  sourceQuote  String       @db.Text
+
+  status TaskStatus @default(PENDING_REVIEW)
+
+  googleTaskId     String?
+  googleEventId    String?
+  syncedAt         DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([callId])
+  @@index([status])
+}
+
+// ---------------------------------------------------------------------------
+// Job queue
+// ---------------------------------------------------------------------------
+
+enum JobType {
+  TRANSCRIBE
+  EXTRACT
+  SYNC_TASKS
+  DIGEST
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+}
+
+/// DB-backed queue. Handlers are idempotent and keyed on (callId, type), so a
+/// retry after a partial failure never double-creates tasks.
+model Job {
+  id       String    @id @default(cuid())
+  callId   String
+  call     Call      @relation(fields: [callId], references: [id], onDelete: Cascade)
+  type     JobType
+  status   JobStatus @default(QUEUED)
+  attempts Int       @default(0)
+  lastError String?  @db.Text
+  runAfter DateTime  @default(now())
+  /// Set when a worker claims the job; lets the cron reclaim jobs abandoned
+  /// by a crashed or timed-out invocation.
+  startedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([callId, type])
+  @@index([status, runAfter])
+}
