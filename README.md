@@ -14,20 +14,30 @@ accepted tasks sync to Google Tasks and go out in an email or Slack digest.
         ├─ Twilio recording    ─┤
 inputs ─┤                       ├─→ Call ──→ Transcript ──→ Claude ──→ Task[]
         ├─ pasted transcript   ─┤     (job queue: transcribe → extract → sync)
-        └─ Vapi outbound agent ─┘                                       │
+        └─ Vapi agent call     ─┘                                       │
                                                             ┌───────────┼───────────┐
                                                          dashboard  Google Tasks  digest
 ```
 
 Every ingest path converges on a single `Call` row, so everything downstream is
-shared and a new input source is one adapter rather than a new pipeline.
+shared and a new input source is one adapter rather than a new pipeline. The
+agent-call path is the exception worth knowing: Vapi's end-of-call report
+already contains a transcript, so it skips transcription entirely.
 
-Transcribing a 30-minute call takes longer than any serverless request budget
-allows, so the pipeline runs as a DB-backed job queue rather than inline work.
-Ingest enqueues a job and kicks the worker with `after()`; a Vercel cron hits
-the same endpoint every minute to retry anything dropped or abandoned. Handlers
-are idempotent and keyed on `(callId, type)`, so a retry after a partial
-failure never double-creates tasks.
+**Why a job queue.** Transcribing a 30-minute call takes longer than any
+serverless request budget allows, so the pipeline runs as a DB-backed queue
+rather than inline work. Ingest enqueues a job and kicks the worker with
+`after()`; a cron hits the same endpoint every minute to retry anything dropped
+or abandoned. Jobs are claimed with a conditional update behind
+`SELECT … FOR UPDATE SKIP LOCKED`, so two workers can never run the same job,
+and a job whose worker died is reclaimed after ten minutes.
+
+**Why every task carries a quote.** Extraction returns a verbatim `sourceQuote`
+for each task, and the pipeline checks that the quote actually appears in the
+transcript. A quote it cannot locate usually means the model paraphrased, so the
+task is flagged in the review UI rather than dropped — a signal to look closer,
+not proof it is wrong. That link is what makes reviewing fast: you check one
+line, not the whole call.
 
 ## Stack
 
@@ -44,16 +54,15 @@ npx prisma migrate dev
 npm run dev
 ```
 
-You need a Postgres database, a Google OAuth client (with the Tasks and
-Calendar APIs enabled on the project), and an Anthropic API key to get as far
-as pasting a transcript and seeing tasks come back. Everything else —
-Whisper, Blob storage, Twilio, Vapi, Resend — is optional and inert until
-configured.
+The core block — Postgres, a Google OAuth client, an Anthropic key, and a jobs
+secret — is enough to paste a transcript and get tasks back. Everything else is
+optional and inert until configured.
 
-### Google OAuth
+### Google OAuth (required)
 
-Create a Web application OAuth client and add
-`http://localhost:3000/api/auth/callback/google` as an authorized redirect URI.
+Create a Web application OAuth client, add
+`http://localhost:3000/api/auth/callback/google` as an authorized redirect URI,
+and enable the **Google Tasks API** and **Google Calendar API** on the project.
 Sign-in requests the Tasks and Calendar scopes up front, so there is no second
 consent screen later.
 
@@ -62,6 +71,54 @@ consent unless you force the prompt. Sign-in sets `access_type=offline` and
 `prompt=consent` for exactly this reason — without it, an account that has
 signed in before comes back with an access token that dies in an hour and no
 way to renew it. The settings page flags this if it ever happens.
+
+### Transcription (optional)
+
+Set `OPENAI_API_KEY` for audio upload and Twilio calls. Whisper rejects uploads
+over 25 MB, so long recordings are split on container frame boundaries — WAV at
+sample-frame boundaries, MP3 at MPEG frame boundaries. Other formats that exceed
+the limit get a clear error rather than a corrupt upload; convert them first.
+
+### Twilio (optional)
+
+Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, and
+`APP_URL`, then in the Twilio console point your number at:
+
+| Twilio setting      | URL                          |
+| ------------------- | ---------------------------- |
+| A call comes in     | `$APP_URL/api/twilio/voice`  |
+| Call status changes | `$APP_URL/api/twilio/status` |
+
+Add your number under **Settings → Phone calls** so inbound calls route to your
+account. Webhooks are rejected unless they carry a valid `X-Twilio-Signature`,
+and the signature is verified against `APP_URL` — so that variable must match
+these URLs exactly, including scheme. Locally that means a tunnel URL, not
+`localhost`.
+
+Recording is always preceded by a spoken disclosure, on outbound calls as well
+as inbound. Many jurisdictions require all-party consent and the other side has
+no other way to learn a recording is running, so the text can be reworded but
+not removed.
+
+### Vapi agent calls (optional)
+
+Set `VAPI_API_KEY`, `VAPI_PHONE_NUMBER_ID`, and `VAPI_WEBHOOK_SECRET`. The
+webhook at `$APP_URL/api/vapi/webhook` refuses every request when no secret is
+configured rather than failing open. The agent is instructed never to invent
+facts or make commitments on your behalf, to leave a short voicemail if it
+reaches one, and to end the call if asked.
+
+### Digests (optional)
+
+`RESEND_API_KEY` + `DIGEST_FROM_EMAIL` for email. For Slack, a **bot token**
+with `chat:write` plus a channel ID — not an incoming-webhook URL, which
+carries its secret in the path where it lands in logs and error reports.
+
+### Deploying
+
+Set the same variables in Vercel, plus `BLOB_READ_WRITE_TOKEN` for uploads. The
+cron sends `Authorization: Bearer $CRON_SECRET`, so **set `CRON_SECRET` to the
+same value as `JOBS_SECRET`** or the queue will never drain.
 
 ## Scripts
 
@@ -74,3 +131,20 @@ way to renew it. The settings page flags this if it ever happens.
 | `npm test`           | Vitest                                          |
 | `npm run db:migrate` | Create and apply a migration                    |
 | `npm run db:studio`  | Prisma Studio                                   |
+
+## Tests
+
+The default suite is offline and free. Two groups opt in:
+
+- **Database tests** (queue claiming, the extract pipeline, Google sync) run
+  when `DATABASE_URL` is set. The no-double-claim guarantee lives in SQL, so
+  asserting it in TypeScript alone would prove nothing.
+- **Live API test** runs with `RUN_LIVE_API_TESTS=1` and an Anthropic key:
+
+  ```bash
+  RUN_LIVE_API_TESTS=1 ANTHROPIC_API_KEY=... npx vitest run test/extract.live.test.ts
+  ```
+
+  It checks the things fixtures cannot: that a real response parses, that a
+  Friday deadline on a Tuesday call resolves to a real date, and that every
+  `sourceQuote` is genuinely verbatim.

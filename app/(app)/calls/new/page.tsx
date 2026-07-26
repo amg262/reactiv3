@@ -2,8 +2,10 @@ import Link from "next/link";
 import { createPastedCall } from "@/lib/calls/actions";
 import { UploadForm } from "./upload-form";
 import { DialForm } from "./dial-form";
+import { AgentForm } from "./agent-form";
 
-type Mode = "paste" | "upload" | "dial";
+type Mode = "paste" | "upload" | "dial" | "agent";
+const MODES: Mode[] = ["paste", "upload", "dial", "agent"];
 
 export default async function NewCallPage({
   searchParams,
@@ -11,15 +13,14 @@ export default async function NewCallPage({
   searchParams: Promise<{ mode?: string }>;
 }) {
   const { mode } = await searchParams;
-  const active: Mode =
-    mode === "upload" ? "upload" : mode === "dial" ? "dial" : "paste";
+  const active: Mode = MODES.includes(mode as Mode) ? (mode as Mode) : "paste";
 
   return (
     <div className="max-w-2xl">
       <h1 className="text-2xl font-semibold">Add a call</h1>
       <p className="mt-2 text-[var(--color-muted)]">
-        Paste a transcript you already have, upload a recording, or place a call
-        and let it record itself.
+        Paste a transcript you already have, upload a recording, place a call
+        yourself, or send the agent to make one.
       </p>
 
       <nav className="mt-6 flex gap-1 rounded-lg border border-[var(--color-line)] bg-white p-1 text-sm">
@@ -31,14 +32,20 @@ export default async function NewCallPage({
         />
         <Tab
           href="/calls/new?mode=dial"
-          label="Place a call"
+          label="Call"
           active={active === "dial"}
+        />
+        <Tab
+          href="/calls/new?mode=agent"
+          label="Send the agent"
+          active={active === "agent"}
         />
       </nav>
 
       <div className="mt-8">
         {active === "upload" && <UploadForm />}
         {active === "dial" && <DialForm />}
+        {active === "agent" && <AgentForm />}
         {active === "paste" && <PasteForm />}
       </div>
     </div>
