@@ -18,3 +18,8 @@ npm-debug.log*
 coverage/
 *.tsbuildinfo
 next-env.d.ts
+
+# Agent skills are installed per-developer via `npx skills add`; skills-lock.json
+# is committed so everyone resolves the same versions.
+.agents/
+.claude/

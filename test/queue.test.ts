@@ -60,6 +60,52 @@ describe.skipIf(!dbEnabled)("job claiming", async () => {
     expect(second).toBeNull();
   });
 
+  it("gives two workers different jobs rather than the same one", async () => {
+    // Note on what this does and does not prove. It asserts fan-out: with two
+    // runnable jobs, two callers come away with one each. It does NOT prove the
+    // claim is atomic — it passes against a split SELECT-then-UPDATE version
+    // too, because these calls share a connection pool and end up effectively
+    // sequential, so the second caller just sees the first job already RUNNING.
+    //
+    // The atomicity argument is about lock lifetime, not this test: a separate
+    // SELECT commits and drops its lock before the UPDATE runs, so under true
+    // simultaneity both workers target the same row and one leaves
+    // empty-handed. That window is too narrow to trigger deterministically, so
+    // it is argued in the implementation comment rather than asserted here.
+    const second = await db.call.create({
+      data: {
+        userId: (await db.call.findFirstOrThrow()).userId,
+        source: "PASTED",
+      },
+    });
+    await enqueue(callId, JobType.EXTRACT);
+    await enqueue(second.id, JobType.EXTRACT);
+
+    const [a, b] = await Promise.all([claimNextJob(), claimNextJob()]);
+
+    expect(a).not.toBeNull();
+    expect(b).not.toBeNull();
+    expect(a!.id).not.toBe(b!.id);
+    expect(new Set([a!.callId, b!.callId])).toEqual(
+      new Set([callId, second.id]),
+    );
+  });
+
+  it("increments attempts exactly once per claim", async () => {
+    await enqueue(callId, JobType.EXTRACT);
+
+    const first = await claimNextJob();
+    expect(first?.attempts).toBe(1);
+
+    // Force it back to claimable and take it again.
+    await db.job.update({
+      where: { id: first!.id },
+      data: { status: JobStatus.QUEUED, startedAt: null },
+    });
+
+    expect((await claimNextJob())?.attempts).toBe(2);
+  });
+
   it("is a no-op when the same work is enqueued twice", async () => {
     await enqueue(callId, JobType.EXTRACT);
     await enqueue(callId, JobType.EXTRACT);

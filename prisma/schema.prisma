@@ -3,8 +3,19 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  /// Runtime connection. In production this points at a connection pooler:
+  /// serverless scales to many short-lived instances, and each one opening its
+  /// own direct Postgres connection exhausts the server's limit long before
+  /// traffic gets interesting. Locally it is just the database.
+  url       = env("DATABASE_URL")
+  /// Migrations and introspection only. A pooler in transaction mode cannot run
+  /// the session-level statements DDL needs, so schema changes go direct.
+  ///
+  /// Only the Prisma CLI reads this. Constructing a client, generating, running
+  /// the app, and the test suite all work with DATABASE_URL alone — so leaving
+  /// DIRECT_URL unset costs nothing until you actually run a migration.
+  directUrl = env("DIRECT_URL")
 }
 
 // ---------------------------------------------------------------------------
@@ -19,7 +30,7 @@ model User {
   image         String?
 
   // Where accepted tasks are pushed. Null until the user picks a list.
-  googleTaskListId String?
+  googleTaskListId     String?
   // Timed tasks also become Calendar events, because the Google Tasks API
   // ignores the time component of `due`.
   createCalendarEvents Boolean @default(true)
@@ -31,7 +42,7 @@ model User {
 
   /// The Twilio number this user owns, in E.164. Inbound calls are routed to a
   /// user by matching the dialed number, so it must be unique across accounts.
-  twilioPhoneNumber String? @unique
+  twilioPhoneNumber   String? @unique
   /// Spoken before recording starts. Many jurisdictions require all-party
   /// consent, and the caller has no other way to learn a recording is running.
   recordingDisclosure String?
@@ -142,10 +153,10 @@ model Call {
 }
 
 model Transcript {
-  id       String @id @default(cuid())
-  callId   String @unique
-  call     Call   @relation(fields: [callId], references: [id], onDelete: Cascade)
-  text     String @db.Text
+  id       String  @id @default(cuid())
+  callId   String  @unique
+  call     Call    @relation(fields: [callId], references: [id], onDelete: Cascade)
+  text     String  @db.Text
   /// TranscriptSegment[] — { speaker, startSec, endSec, text }
   segments Json?
   provider String
@@ -172,28 +183,28 @@ model Task {
   callId String
   call   Call   @relation(fields: [callId], references: [id], onDelete: Cascade)
 
-  title        String
-  notes        String?      @db.Text
-  dueAt        DateTime?
+  title         String
+  notes         String?      @db.Text
+  dueAt         DateTime?
   /// True when the model gave a specific time of day, not just a date. Drives
   /// whether a Calendar event is created alongside the Google Task.
-  dueHasTime   Boolean      @default(false)
-  priority     TaskPriority @default(NORMAL)
-  assigneeHint String?
-  confidence   Float        @default(0)
+  dueHasTime    Boolean      @default(false)
+  priority      TaskPriority @default(NORMAL)
+  assigneeHint  String?
+  confidence    Float        @default(0)
   /// Verbatim transcript line the task came from. Shown in the review UI so a
   /// human can check the model's work without rereading the whole transcript.
-  sourceQuote  String       @db.Text
+  sourceQuote   String       @db.Text
   /// False when sourceQuote could not be located in the transcript, which
   /// usually means the model paraphrased. Flagged in review rather than
   /// dropped — it is a signal to look closer, not proof the task is wrong.
-  quoteVerified Boolean     @default(true)
+  quoteVerified Boolean      @default(true)
 
   status TaskStatus @default(PENDING_REVIEW)
 
-  googleTaskId     String?
-  googleEventId    String?
-  syncedAt         DateTime?
+  googleTaskId  String?
+  googleEventId String?
+  syncedAt      DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -223,14 +234,14 @@ enum JobStatus {
 /// DB-backed queue. Handlers are idempotent and keyed on (callId, type), so a
 /// retry after a partial failure never double-creates tasks.
 model Job {
-  id       String    @id @default(cuid())
-  callId   String
-  call     Call      @relation(fields: [callId], references: [id], onDelete: Cascade)
-  type     JobType
-  status   JobStatus @default(QUEUED)
-  attempts Int       @default(0)
-  lastError String?  @db.Text
-  runAfter DateTime  @default(now())
+  id        String    @id @default(cuid())
+  callId    String
+  call      Call      @relation(fields: [callId], references: [id], onDelete: Cascade)
+  type      JobType
+  status    JobStatus @default(QUEUED)
+  attempts  Int       @default(0)
+  lastError String?   @db.Text
+  runAfter  DateTime  @default(now())
   /// Set when a worker claims the job; lets the cron reclaim jobs abandoned
   /// by a crashed or timed-out invocation.
   startedAt DateTime?

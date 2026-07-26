@@ -120,6 +120,24 @@ Set the same variables in Vercel, plus `BLOB_READ_WRITE_TOKEN` for uploads. The
 cron sends `Authorization: Bearer $CRON_SECRET`, so **set `CRON_SECRET` to the
 same value as `JOBS_SECRET`** or the queue will never drain.
 
+### Database connections
+
+Two URLs, because they have different jobs:
+
+- **`DATABASE_URL`** — what the app runs on. In production it points at a
+  connection pooler. Serverless scales to many short-lived instances, and if
+  each opens its own direct Postgres connection you exhaust the server's limit
+  long before traffic gets interesting. On Supabase that means port **6543**,
+  the `postgres.<ref>` username, the `pooler.supabase.com` host, and
+  `?pgbouncer=true&connection_limit=1`.
+- **`DIRECT_URL`** — migrations only, port **5432**. A pooler in transaction
+  mode can't run the session-level statements DDL needs. Nothing else reads
+  this: the client, `prisma generate`, `next build`, and the whole test suite
+  work with `DATABASE_URL` alone, so it can stay unset until you migrate.
+
+If the database is shared with another app, append `?schema=<name>` to both so
+the tables land in their own namespace instead of `public`.
+
 ## Scripts
 
 | Command              | What it does                                    |
