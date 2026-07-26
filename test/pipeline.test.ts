@@ -16,6 +16,14 @@ vi.mock("@/lib/extract/tasks", async (importOriginal) => {
   return { ...actual, extractTasks: extractMock };
 });
 
+// Extraction enqueues a digest, which the same drain picks up. Stub delivery so
+// these tests stay about the extraction pipeline rather than about Resend.
+const digestMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/digest", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/digest")>();
+  return { ...actual, sendCallDigest: digestMock };
+});
+
 function extraction(
   overrides: Partial<ExtractionResult> = {},
 ): ExtractionResult {
@@ -49,6 +57,8 @@ describe.skipIf(!dbEnabled)("extract pipeline", async () => {
 
   beforeEach(async () => {
     extractMock.mockReset();
+    digestMock.mockReset();
+    digestMock.mockResolvedValue(undefined);
     await db.user.deleteMany({ where: { email: EMAIL } });
 
     const user = await db.user.create({ data: { email: EMAIL } });
@@ -77,8 +87,10 @@ describe.skipIf(!dbEnabled)("extract pipeline", async () => {
     extractMock.mockResolvedValue(extraction());
     await enqueue(callId, JobType.EXTRACT);
 
+    // Two jobs run: the extraction, then the digest it enqueues.
     const result = await drainQueue({ maxJobs: 5 });
-    expect(result).toEqual({ processed: 1, failed: 0 });
+    expect(result).toEqual({ processed: 2, failed: 0 });
+    expect(digestMock).toHaveBeenCalledOnce();
 
     const call = await db.call.findUniqueOrThrow({
       where: { id: callId },

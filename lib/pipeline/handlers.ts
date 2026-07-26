@@ -9,6 +9,7 @@ import { db } from "@/lib/db";
 import { transcribeFromUrl } from "@/lib/transcribe/run";
 import { extractTasks } from "@/lib/extract/tasks";
 import { syncAcceptedTasks } from "@/lib/google/sync";
+import { sendCallDigest } from "@/lib/digest";
 import { enqueue } from "./queue";
 
 const PRIORITY: Record<string, TaskPriority> = {
@@ -101,12 +102,15 @@ async function handleExtract(call: Call): Promise<void> {
       },
     }),
   ]);
+
+  // Separate job so a delivery failure retries on its own without re-running
+  // the model call that produced the tasks.
+  await enqueue(call.id, JobType.DIGEST);
 }
 
 export const handlers: Record<JobType, JobHandler> = {
   [JobType.TRANSCRIBE]: handleTranscribe,
   [JobType.EXTRACT]: handleExtract,
   [JobType.SYNC_TASKS]: syncAcceptedTasks,
-  // Wired up in a later phase; queued jobs of this type are no-ops until then.
-  [JobType.DIGEST]: async () => {},
+  [JobType.DIGEST]: sendCallDigest,
 };

@@ -64,6 +64,53 @@ export async function createPastedCall(formData: FormData) {
   redirect(`/calls/${call.id}`);
 }
 
+/**
+ * Called by the browser after it has uploaded the audio directly to Blob
+ * storage. The URL is validated against the configured Blob host so this
+ * cannot be used to point the transcriber at an arbitrary address.
+ */
+export async function createUploadedCall(input: {
+  audioUrl: string;
+  title: string;
+  occurredAt: string;
+  durationSec?: number;
+}) {
+  const userId = await requireUserId();
+
+  let host: string;
+  try {
+    host = new URL(input.audioUrl).host;
+  } catch {
+    throw new Error("That does not look like a valid upload URL.");
+  }
+  if (!host.endsWith(".blob.vercel-storage.com")) {
+    throw new Error("Recordings must come from this app's own storage.");
+  }
+
+  const occurredAt = input.occurredAt ? new Date(input.occurredAt) : new Date();
+  if (Number.isNaN(occurredAt.getTime())) {
+    throw new Error("Could not read the call date.");
+  }
+
+  const call = await db.call.create({
+    data: {
+      userId,
+      source: CallSource.UPLOAD,
+      status: CallStatus.PENDING,
+      title: input.title.trim() || null,
+      audioUrl: input.audioUrl,
+      durationSec: input.durationSec ?? null,
+      occurredAt,
+    },
+  });
+
+  await enqueue(call.id, JobType.TRANSCRIBE);
+  kickQueue();
+
+  revalidatePath("/calls");
+  return { callId: call.id };
+}
+
 export async function setTaskStatus(formData: FormData) {
   const userId = await requireUserId();
   const taskId = String(formData.get("taskId") ?? "");

@@ -2,7 +2,10 @@ import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { googleClientFor, GoogleNotConnectedError } from "@/lib/google/client";
 import { listTaskLists, type TaskListSummary } from "@/lib/google/tasks";
-import { updateSyncSettings } from "@/lib/settings/actions";
+import {
+  updateDigestSettings,
+  updateSyncSettings,
+} from "@/lib/settings/actions";
 
 /**
  * Fetching the task lists is a live call to Google, so it can fail for reasons
@@ -103,6 +106,80 @@ export default async function SettingsPage() {
             </span>
           </span>
         </label>
+
+        <button
+          type="submit"
+          className="mt-6 rounded-lg bg-[var(--color-ink)] px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
+        >
+          Save
+        </button>
+      </form>
+
+      <form
+        action={updateDigestSettings}
+        className="mt-6 rounded-xl border border-[var(--color-line)] bg-white p-5"
+      >
+        <h2 className="font-medium">Digests</h2>
+        <p className="mt-1 text-sm text-[var(--color-muted)]">
+          A summary goes out after each call is processed, plus a daily rollup.
+        </p>
+
+        <div className="mt-4">
+          <label htmlFor="digestEmail" className="block text-sm font-medium">
+            Email
+          </label>
+          <input
+            id="digestEmail"
+            name="digestEmail"
+            type="email"
+            defaultValue={user.digestEmail ?? ""}
+            placeholder={user.email ?? "you@example.com"}
+            className="mt-2 w-full rounded-lg border border-[var(--color-line)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
+          />
+          <p className="mt-1.5 text-xs text-[var(--color-muted)]">
+            Defaults to your sign-in address when left blank.
+          </p>
+        </div>
+
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div>
+            <label
+              htmlFor="slackBotToken"
+              className="block text-sm font-medium"
+            >
+              Slack bot token
+            </label>
+            <input
+              id="slackBotToken"
+              name="slackBotToken"
+              type="password"
+              defaultValue={user.slackBotToken ?? ""}
+              placeholder="xoxb-…"
+              className="mt-2 w-full rounded-lg border border-[var(--color-line)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="slackChannelId"
+              className="block text-sm font-medium"
+            >
+              Slack channel ID
+            </label>
+            <input
+              id="slackChannelId"
+              name="slackChannelId"
+              type="text"
+              defaultValue={user.slackChannelId ?? ""}
+              placeholder="C0123456789"
+              className="mt-2 w-full rounded-lg border border-[var(--color-line)] px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
+            />
+          </div>
+        </div>
+        <p className="mt-2 text-xs text-[var(--color-muted)]">
+          A bot token with <code>chat:write</code>, not an incoming-webhook URL
+          — a webhook carries its secret in the path, where it ends up in logs
+          and error reports.
+        </p>
 
         <button
           type="submit"

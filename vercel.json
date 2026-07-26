@@ -4,6 +4,10 @@
     {
       "path": "/api/jobs/tick",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/digest/daily",
+      "schedule": "0 17 * * *"
     }
   ]
 }
