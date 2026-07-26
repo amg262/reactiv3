@@ -1,4 +1,7 @@
-import { z } from "zod";
+// zod/v4 throughout: the Anthropic SDK's `zodOutputFormat` helper is typed
+// against zod v4, and mixing the two entrypoints produces schema type
+// mismatches at the call site.
+import * as z from "zod/v4";
 
 /**
  * Env validation is split by concern so the app boots with only what a given

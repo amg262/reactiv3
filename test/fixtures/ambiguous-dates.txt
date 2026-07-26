@@ -1,0 +1,8 @@
+Dana: So when do you need the migration plan?
+Chris: End of the month would be ideal, but I could stretch to early next month.
+Dana: Let me aim for the end of the month then. I'll get you a draft.
+Chris: And the security review, is that still happening this week?
+Dana: It slipped. Let's say sometime after the holiday.
+Chris: Fine. What about the load test results?
+Dana: I'll send those over as soon as the run finishes, probably tomorrow afternoon.
+Chris: Tomorrow works.

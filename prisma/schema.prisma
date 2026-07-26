@@ -177,6 +177,10 @@ model Task {
   /// Verbatim transcript line the task came from. Shown in the review UI so a
   /// human can check the model's work without rereading the whole transcript.
   sourceQuote  String       @db.Text
+  /// False when sourceQuote could not be located in the transcript, which
+  /// usually means the model paraphrased. Flagged in review rather than
+  /// dropped — it is a signal to look closer, not proof the task is wrong.
+  quoteVerified Boolean     @default(true)
 
   status TaskStatus @default(PENDING_REVIEW)
 
