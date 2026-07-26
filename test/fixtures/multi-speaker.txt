@@ -1,0 +1,11 @@
+Facilitator: Alright, everyone's here. Let's go around on blockers.
+Wei: Frontend's blocked on the auth endpoint. Marcus, any movement?
+Marcus: I'll have it deployed to staging by tomorrow end of day.
+Wei: That unblocks me. I'll pick up the login flow after that.
+Ana: I have a question about the rate limiting. Are we doing per-user or per-org?
+Facilitator: Per-org for now. Ana, can you write that up in the design doc?
+Ana: Yep, I'll add a section today.
+Marcus: One thing, we never decided on the error copy.
+Facilitator: Let's park that. Not blocking anyone.
+Wei: Agreed.
+Facilitator: Good. Same time next week.
