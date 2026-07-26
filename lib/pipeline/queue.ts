@@ -44,45 +44,45 @@ export async function enqueue(
 /**
  * Atomically claim one runnable job.
  *
- * The claim is a conditional update on the row's current status, so two
- * concurrent workers cannot both take the same job: the second one's WHERE
- * clause matches nothing and it moves on. `SKIP LOCKED` on the select keeps
- * workers from queueing behind each other on the same row.
+ * Deliberately a single statement. Splitting it into `SELECT … FOR UPDATE SKIP
+ * LOCKED` followed by a separate UPDATE looks equivalent but is not: the SELECT
+ * commits on its own, releasing the row lock before the UPDATE ever runs. Two
+ * workers then both pick the *same* top row, one wins the update and the other
+ * gets nothing — even when there are other free jobs sitting right behind it.
+ * Correct, but it serializes exactly the workers SKIP LOCKED exists to spread
+ * out.
+ *
+ * Keeping the lock inside the UPDATE's subquery makes SKIP LOCKED do its job:
+ * the second worker steps over the locked row and claims the next one.
+ *
+ * `updatedAt` is set by hand because raw SQL bypasses Prisma's `@updatedAt`.
  */
 export async function claimNextJob(now = new Date()) {
   const stuckBefore = new Date(now.getTime() - STUCK_AFTER_MS);
 
   const rows = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
-    SELECT "id" FROM "Job"
-    WHERE "runAfter" <= ${now}
-      AND (
-        "status" = 'QUEUED'
-        OR ("status" = 'RUNNING' AND "startedAt" < ${stuckBefore})
-      )
-    ORDER BY "runAfter" ASC
-    LIMIT 1
-    FOR UPDATE SKIP LOCKED
+    UPDATE "Job"
+    SET "status" = 'RUNNING'::"JobStatus",
+        "startedAt" = ${now},
+        "attempts" = "attempts" + 1,
+        "updatedAt" = ${now}
+    WHERE "id" = (
+      SELECT "id" FROM "Job"
+      WHERE "runAfter" <= ${now}
+        AND (
+          "status" = 'QUEUED'
+          OR ("status" = 'RUNNING' AND "startedAt" < ${stuckBefore})
+        )
+      ORDER BY "runAfter" ASC
+      LIMIT 1
+      FOR UPDATE SKIP LOCKED
+    )
+    RETURNING "id"
   `);
 
   const id = rows[0]?.id;
   if (!id) return null;
 
-  const claimed = await db.job.updateMany({
-    where: {
-      id,
-      OR: [
-        { status: JobStatus.QUEUED },
-        { status: JobStatus.RUNNING, startedAt: { lt: stuckBefore } },
-      ],
-    },
-    data: {
-      status: JobStatus.RUNNING,
-      startedAt: now,
-      attempts: { increment: 1 },
-    },
-  });
-
-  if (claimed.count === 0) return null;
   return db.job.findUnique({ where: { id }, include: { call: true } });
 }
 
