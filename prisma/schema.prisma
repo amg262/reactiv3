@@ -29,6 +29,13 @@ model User {
   slackBotToken  String?
   slackChannelId String?
 
+  /// The Twilio number this user owns, in E.164. Inbound calls are routed to a
+  /// user by matching the dialed number, so it must be unique across accounts.
+  twilioPhoneNumber String? @unique
+  /// Spoken before recording starts. Many jurisdictions require all-party
+  /// consent, and the caller has no other way to learn a recording is running.
+  recordingDisclosure String?
+
   accounts Account[]
   sessions Session[]
   calls    Call[]

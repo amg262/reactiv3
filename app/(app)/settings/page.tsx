@@ -1,5 +1,7 @@
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
+import { appUrl } from "@/lib/env";
+import { TwilioSection } from "./twilio-section";
 import { googleClientFor, GoogleNotConnectedError } from "@/lib/google/client";
 import { listTaskLists, type TaskListSummary } from "@/lib/google/tasks";
 import {
@@ -188,6 +190,8 @@ export default async function SettingsPage() {
           Save
         </button>
       </form>
+
+      <TwilioSection user={user} appUrl={appUrl()} />
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import {
+  CallSource,
   CallStatus,
   JobType,
   Prisma,
@@ -10,6 +11,7 @@ import { transcribeFromUrl } from "@/lib/transcribe/run";
 import { extractTasks } from "@/lib/extract/tasks";
 import { syncAcceptedTasks } from "@/lib/google/sync";
 import { sendCallDigest } from "@/lib/digest";
+import { twilioAuthHeaders } from "@/lib/twilio/client";
 import { enqueue } from "./queue";
 
 const PRIORITY: Record<string, TaskPriority> = {
@@ -37,7 +39,11 @@ async function handleTranscribe(call: Call): Promise<void> {
       data: { status: CallStatus.TRANSCRIBING },
     });
 
-    const result = await transcribeFromUrl(call.audioUrl);
+    // Twilio recordings sit behind account auth; Blob uploads are public.
+    const result = await transcribeFromUrl(call.audioUrl, {
+      headers:
+        call.source === CallSource.TWILIO ? twilioAuthHeaders() : undefined,
+    });
     await db.transcript.create({
       data: {
         callId: call.id,

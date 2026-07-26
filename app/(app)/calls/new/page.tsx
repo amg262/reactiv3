@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { createPastedCall } from "@/lib/calls/actions";
 import { UploadForm } from "./upload-form";
+import { DialForm } from "./dial-form";
 
-type Mode = "paste" | "upload";
+type Mode = "paste" | "upload" | "dial";
 
 export default async function NewCallPage({
   searchParams,
@@ -10,31 +11,35 @@ export default async function NewCallPage({
   searchParams: Promise<{ mode?: string }>;
 }) {
   const { mode } = await searchParams;
-  const active: Mode = mode === "upload" ? "upload" : "paste";
+  const active: Mode =
+    mode === "upload" ? "upload" : mode === "dial" ? "dial" : "paste";
 
   return (
     <div className="max-w-2xl">
       <h1 className="text-2xl font-semibold">Add a call</h1>
       <p className="mt-2 text-[var(--color-muted)]">
-        Paste a transcript you already have, or upload a recording and let it be
-        transcribed first.
+        Paste a transcript you already have, upload a recording, or place a call
+        and let it record itself.
       </p>
 
       <nav className="mt-6 flex gap-1 rounded-lg border border-[var(--color-line)] bg-white p-1 text-sm">
-        <Tab
-          href="/calls/new"
-          label="Paste a transcript"
-          active={active === "paste"}
-        />
+        <Tab href="/calls/new" label="Paste" active={active === "paste"} />
         <Tab
           href="/calls/new?mode=upload"
-          label="Upload a recording"
+          label="Upload"
           active={active === "upload"}
+        />
+        <Tab
+          href="/calls/new?mode=dial"
+          label="Place a call"
+          active={active === "dial"}
         />
       </nav>
 
       <div className="mt-8">
-        {active === "upload" ? <UploadForm /> : <PasteForm />}
+        {active === "upload" && <UploadForm />}
+        {active === "dial" && <DialForm />}
+        {active === "paste" && <PasteForm />}
       </div>
     </div>
   );

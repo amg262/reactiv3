@@ -17,10 +17,15 @@ import type {
  */
 export async function transcribeFromUrl(
   audioUrl: string,
-  opts: { transcriber?: Transcriber; fetchImpl?: typeof fetch } = {},
+  opts: {
+    transcriber?: Transcriber;
+    fetchImpl?: typeof fetch;
+    /** Auth for providers whose recordings are not publicly readable. */
+    headers?: Record<string, string>;
+  } = {},
 ): Promise<TranscriptionResult> {
   const doFetch = opts.fetchImpl ?? fetch;
-  const response = await doFetch(audioUrl);
+  const response = await doFetch(audioUrl, { headers: opts.headers });
   if (!response.ok) {
     throw new Error(
       `Could not download recording (${response.status} ${response.statusText}).`,
