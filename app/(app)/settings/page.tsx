@@ -1,18 +1,42 @@
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
+import { googleClientFor, GoogleNotConnectedError } from "@/lib/google/client";
+import { listTaskLists, type TaskListSummary } from "@/lib/google/tasks";
+import { updateSyncSettings } from "@/lib/settings/actions";
+
+/**
+ * Fetching the task lists is a live call to Google, so it can fail for reasons
+ * that have nothing to do with this page — a revoked grant, an outage. Degrade
+ * to a message rather than a 500, since the rest of the page is still useful.
+ */
+async function loadTaskLists(
+  userId: string,
+): Promise<{ lists: TaskListSummary[]; error: string | null }> {
+  try {
+    const auth = await googleClientFor(userId);
+    return { lists: await listTaskLists(auth), error: null };
+  } catch (error) {
+    if (error instanceof GoogleNotConnectedError) {
+      return { lists: [], error: error.message };
+    }
+    return {
+      lists: [],
+      error:
+        "Could not reach Google Tasks. The connection may have been revoked.",
+    };
+  }
+}
 
 export default async function SettingsPage() {
   const session = await auth();
   const user = await db.user.findUniqueOrThrow({
     where: { id: session!.user.id },
-    include: { accounts: { where: { provider: "google" } } },
   });
 
-  const google = user.accounts[0];
-  const hasRefreshToken = Boolean(google?.refresh_token);
+  const { lists, error } = await loadTaskLists(user.id);
 
   return (
-    <div>
+    <div className="max-w-2xl">
       <h1 className="text-2xl font-semibold">Settings</h1>
 
       <section className="mt-8 rounded-xl border border-[var(--color-line)] bg-white p-5">
@@ -20,19 +44,73 @@ export default async function SettingsPage() {
         <p className="mt-1 text-sm text-[var(--color-muted)]">
           {user.email ?? "Not connected"}
         </p>
-        {!hasRefreshToken && (
+        {error && (
           <p className="mt-3 rounded-lg bg-[var(--color-accent-soft)] px-4 py-3 text-sm">
-            No refresh token is stored for this account, so tasks cannot be
-            written to Google Tasks once the current access token expires. Sign
-            out and sign back in to re-grant offline access.
+            {error}
           </p>
         )}
       </section>
 
-      <p className="mt-6 text-sm text-[var(--color-muted)]">
-        Task list selection and digest delivery are configured here once those
-        integrations are wired up.
-      </p>
+      <form
+        action={updateSyncSettings}
+        className="mt-6 rounded-xl border border-[var(--color-line)] bg-white p-5"
+      >
+        <h2 className="font-medium">Where accepted tasks go</h2>
+
+        <div className="mt-4">
+          <label
+            htmlFor="googleTaskListId"
+            className="block text-sm font-medium"
+          >
+            Google Tasks list
+          </label>
+          <select
+            id="googleTaskListId"
+            name="googleTaskListId"
+            defaultValue={user.googleTaskListId ?? ""}
+            disabled={lists.length === 0}
+            className="mt-2 w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)] disabled:opacity-50"
+          >
+            <option value="">
+              {lists.length === 0
+                ? "No lists available"
+                : "First list in the account"}
+            </option>
+            {lists.map((list) => (
+              <option key={list.id} value={list.id}>
+                {list.title}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <label className="mt-5 flex items-start gap-3">
+          <input
+            type="checkbox"
+            name="createCalendarEvents"
+            defaultChecked={user.createCalendarEvents}
+            className="mt-1"
+          />
+          <span className="text-sm">
+            <span className="font-medium">
+              Also create Calendar events for timed tasks
+            </span>
+            <span className="mt-1 block text-[var(--color-muted)]">
+              Google Tasks records only the date of a deadline and discards the
+              time — a task due Thursday at 3pm becomes just
+              &ldquo;Thursday&rdquo;. When a call named an actual time, a
+              30-minute Calendar event preserves it.
+            </span>
+          </span>
+        </label>
+
+        <button
+          type="submit"
+          className="mt-6 rounded-lg bg-[var(--color-ink)] px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
+        >
+          Save
+        </button>
+      </form>
     </div>
   );
 }

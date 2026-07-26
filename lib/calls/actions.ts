@@ -76,6 +76,13 @@ export async function setTaskStatus(formData: FormData) {
   const task = await requireOwnedTask(taskId, userId);
   await db.task.update({ where: { id: task.id }, data: { status } });
 
+  if (status === TaskStatus.ACCEPTED) {
+    // Sync runs on the queue so a Google outage retries instead of losing the
+    // task, and so accepting stays instant.
+    await enqueue(task.callId, JobType.SYNC_TASKS);
+    kickQueue();
+  }
+
   revalidatePath(`/calls/${task.callId}`);
 }
 

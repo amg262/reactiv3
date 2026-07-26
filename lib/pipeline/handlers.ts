@@ -8,6 +8,7 @@ import {
 import { db } from "@/lib/db";
 import { transcribeFromUrl } from "@/lib/transcribe/run";
 import { extractTasks } from "@/lib/extract/tasks";
+import { syncAcceptedTasks } from "@/lib/google/sync";
 import { enqueue } from "./queue";
 
 const PRIORITY: Record<string, TaskPriority> = {
@@ -105,7 +106,7 @@ async function handleExtract(call: Call): Promise<void> {
 export const handlers: Record<JobType, JobHandler> = {
   [JobType.TRANSCRIBE]: handleTranscribe,
   [JobType.EXTRACT]: handleExtract,
-  // Wired up in later phases; queued jobs of these types are no-ops until then.
-  [JobType.SYNC_TASKS]: async () => {},
+  [JobType.SYNC_TASKS]: syncAcceptedTasks,
+  // Wired up in a later phase; queued jobs of this type are no-ops until then.
   [JobType.DIGEST]: async () => {},
 };
