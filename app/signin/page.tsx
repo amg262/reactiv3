@@ -1,7 +1,14 @@
 import { redirect } from "next/navigation";
 import { auth, signIn } from "@/auth";
+import { setupGate } from "@/components/setup-required";
 
 export default async function SignInPage() {
+  // Checked before `auth()` and before the form can be submitted: without a
+  // secret, `signIn` throws and Auth.js takes over with its own unnamed
+  // "problem with the server configuration" page.
+  const gate = await setupGate();
+  if (gate) return gate;
+
   const session = await auth();
   if (session?.user) redirect("/calls");
 

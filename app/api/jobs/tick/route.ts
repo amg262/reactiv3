@@ -1,23 +1,9 @@
 import { NextResponse } from "next/server";
-import { timingSafeEqual } from "crypto";
-import { env } from "@/lib/env";
+import { guardCronRequest } from "@/lib/api/cron-auth";
 import { drainQueue } from "@/lib/pipeline/run";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-
-function authorized(request: Request): boolean {
-  const expected = env().JOBS_SECRET;
-  const header = request.headers.get("authorization");
-  const presented = header?.startsWith("Bearer ")
-    ? header.slice(7)
-    : (request.headers.get("x-jobs-secret") ?? "");
-
-  const a = Buffer.from(presented);
-  const b = Buffer.from(expected);
-  // timingSafeEqual throws on length mismatch, which would itself leak length.
-  return a.length === b.length && timingSafeEqual(a, b);
-}
 
 /**
  * The queue worker. Reached two ways: `after()` fires it the moment something
@@ -26,9 +12,8 @@ function authorized(request: Request): boolean {
  * inside its invocation budget.
  */
 export async function POST(request: Request) {
-  if (!authorized(request)) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
+  const blocked = guardCronRequest(request);
+  if (blocked) return blocked;
 
   // Leave headroom under maxDuration so an in-flight job finishes and commits
   // rather than being killed mid-write.

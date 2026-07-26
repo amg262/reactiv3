@@ -1,8 +1,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
+import { setupGate } from "@/components/setup-required";
 
 export default async function LandingPage() {
+  const gate = await setupGate();
+  if (gate) return gate;
+
   const session = await auth();
   if (session?.user) redirect("/calls");
 

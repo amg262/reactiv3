@@ -1,12 +1,18 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth, signOut } from "@/auth";
+import { setupGate } from "@/components/setup-required";
 
 export default async function AppLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  // Otherwise an unconfigured deployment bounces /calls to /signin, which
+  // bounces nowhere useful — a redirect loop dressed up as a login wall.
+  const gate = await setupGate();
+  if (gate) return gate;
+
   const session = await auth();
   if (!session?.user) redirect("/signin");
 

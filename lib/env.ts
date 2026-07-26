@@ -11,7 +11,16 @@ import * as z from "zod/v4";
  */
 
 const coreSchema = z.object({
-  DATABASE_URL: z.string().url(),
+  // `.url()` alone is not enough: it parses anything with a scheme, so a
+  // connection string pasted without `postgresql://` validates cleanly and then
+  // fails much later inside Prisma, where the message is about the driver
+  // rather than about the variable.
+  DATABASE_URL: z
+    .string()
+    .url()
+    .refine((v) => /^postgres(ql)?:\/\//.test(v), {
+      message: "must be a postgresql:// connection string",
+    }),
   AUTH_SECRET: z.string().min(1),
   AUTH_URL: z.string().url().optional(),
   GOOGLE_CLIENT_ID: z.string().min(1),
@@ -59,6 +68,24 @@ let cached: Env | undefined;
 export function env(): Env {
   cached ??= load();
   return cached;
+}
+
+/**
+ * Which required variables are missing or malformed — without throwing.
+ *
+ * `env()` is deliberately fatal: code that needs a variable should not limp
+ * along without it. But that makes an unconfigured deployment fail at the
+ * bottom of the stack, where the only thing the user sees is a generic 500 and
+ * the only place the cause appears is the platform log. This exists so the
+ * entry points can check first and say what is missing, in the browser.
+ *
+ * Reads `process.env` directly rather than the cached parse, because there is
+ * nothing to cache: the cache only exists once validation has succeeded.
+ */
+export function missingCoreEnv(): string[] {
+  const parsed = coreSchema.safeParse(process.env);
+  if (parsed.success) return [];
+  return [...new Set(parsed.error.issues.map((i) => String(i.path[0])))];
 }
 
 /**

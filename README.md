@@ -116,9 +116,19 @@ carries its secret in the path where it lands in logs and error reports.
 
 ### Deploying
 
-Set the same variables in Vercel, plus `BLOB_READ_WRITE_TOKEN` for uploads. The
-cron sends `Authorization: Bearer $CRON_SECRET`, so **set `CRON_SECRET` to the
-same value as `JOBS_SECRET`** or the queue will never drain.
+Set the same variables in Vercel, plus `BLOB_READ_WRITE_TOKEN` for uploads.
+Environment variables are read per request, but running instances keep the
+environment they started with — redeploy after saving them.
+
+Until the required variables are set, every page renders a setup screen naming
+exactly which ones are missing, and the cron endpoints answer `503` with the
+same list instead of a stack trace. That is the expected look of a deployment
+that has never been configured; it is not a build failure.
+
+Vercel's cron sends `Authorization: Bearer $CRON_SECRET`. Both `CRON_SECRET` and
+`JOBS_SECRET` are accepted, so setting either one works — but `JOBS_SECRET` is
+still required, because it is what the app presents to itself when `after()`
+kicks the queue on ingest.
 
 ### Database connections
 
